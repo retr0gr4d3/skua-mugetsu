@@ -1,17 +1,14 @@
 # Builds Mugetsu from source/ on GitHub's Windows and Linux machines.
 #
-# - Every change to source/ on main, and every pull request that changes it: test builds,
+# - Every pull request that changes source/, and Actions > Build Mugetsu > Run workflow: test builds,
 #   downloadable from the run's page.
-# - Actions > Build Mugetsu > Run workflow, with "Create a draft release" ticked: also makes a
+# - Run workflow with "Create a draft release" ticked: also makes a
 #   draft release with the Windows zips and Linux archives (normal, and x86-64-v2 for CPUs
 #   without AVX2) and their SHA-256
 #   (notes from source/notes/<version>.md), to check and publish by hand.
 name: Build Mugetsu
 
 on:
-  push:
-    branches: [main]
-    paths: ['source/**', '.github/workflows/build.yml']
   pull_request:
     paths: ['source/**', '.github/workflows/build.yml']
   workflow_dispatch:
