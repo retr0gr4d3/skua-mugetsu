@@ -204,7 +204,7 @@ index 5c3827c4..e94d3de4 100644
              // Some sources suggest ignoring `Outdated` and waiting for the next frame,
              // but I suspect this advice is related explicitly to resizing,
 diff --git a/desktop/src/main.rs b/desktop/src/main.rs
-index 9d38ce30..d9b9e0fc 100644
+index 9d38ce30..a7c51817 100644
 --- a/desktop/src/main.rs
 +++ b/desktop/src/main.rs
 @@ -20,6 +20,7 @@ mod mugetsu;
@@ -215,7 +215,23 @@ index 9d38ce30..d9b9e0fc 100644
  mod test_hooks;
  #[cfg(feature = "tracy")]
  mod tracy;
-@@ -225,9 +226,15 @@ fn mugetsu_args() -> Vec<std::ffi::OsString> {
+@@ -175,6 +176,15 @@ fn panic_hook(info: &PanicHookInfo) {
+         std::backtrace::Backtrace::force_capture()
+     );
+ 
++    // Skua build: the tab was closed (or its client ended) while the player was starting, before
++    // the bridge that normally ends it was connected. Windows then refuses the window a swap chain
++    // ("Access is denied", "Invalid surface"). Nobody is left to tell: no error box.
++    #[cfg(windows)]
++    if skua::active() && skua::host_gone() {
++        tracing::info!("Skua host window closed during the error above, exiting");
++        std::process::exit(0);
++    }
++
+     // AQW build (Mugetsu): no "report to the Ruffle developers" link (this is a modified build;
+     // its crashes aren't theirs to triage). Say plainly what happened instead.
+     const GPU_RESET_HINTS: [&str; 6] = [
+@@ -225,9 +235,15 @@ fn mugetsu_args() -> Vec<std::ffi::OsString> {
      }
      let gui = args.iter().any(|a| is(a, "--gui"));
      args.retain(|a| !is(a, "--gui"));
@@ -232,7 +248,7 @@ index 9d38ce30..d9b9e0fc 100644
      else {
          // A movie was given (or the arguments don't parse; let clap report that): plain Ruffle.
          // (`RUFFLE_TEST_INTERPOLATION=1`, testing: with frame interpolation, as AQW can have.)
-@@ -359,7 +366,10 @@ fn mugetsu_args() -> Vec<std::ffi::OsString> {
+@@ -359,7 +375,10 @@ fn mugetsu_args() -> Vec<std::ffi::OsString> {
      if options.graphics.is_none() {
          defaults.push(("--graphics", Some("-g"), Some(graphics)));
      }
