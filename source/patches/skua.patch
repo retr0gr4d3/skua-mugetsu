@@ -43,8 +43,8 @@ index dba097ca..30b0e6bd 100644
  # Keep equal to `mugetsu::VERSION` (desktop/src/mugetsu.rs).
 -ProductVersion = "3.0.0"
 -FileVersion = "3.0.0 (Ruffle 0.8.0)"
-+ProductVersion = "3.0.0-skua.1"
-+FileVersion = "3.0.0-skua.1 (Ruffle 0.8.0)"
++ProductVersion = "3.0.0-skua.2"
++FileVersion = "3.0.0-skua.2 (Ruffle 0.8.0)"
  # InternalName should be the same as the module name
  InternalName = "ruffle_desktop"
  # The release ships this player as Mugetsu.exe.
@@ -269,7 +269,7 @@ index 0d594738..c3893466 100644
  /// Mugetsu's own version. Keep it equal to `ProductVersion` in desktop/Cargo.toml
  /// ([package.metadata.winresource]) and to the GitHub release tag (`v1.1.1`).
 -pub const VERSION: &str = "3.0.0";
-+pub const VERSION: &str = "3.0.0-skua.1";
++pub const VERSION: &str = "3.0.0-skua.2";
  
  /// Only the dedicated test binary uses portable storage. No runtime switches
  /// or files are needed to keep it away from the installed player's settings.

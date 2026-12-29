@@ -1,14 +1,11 @@
-# Builds Mugetsu from source/ on GitHub's Windows, Linux and macOS machines.
+# Builds Mugetsu from source/ on GitHub's Windows and Linux machines.
 #
 # - Every change to source/ on main, and every pull request that changes it: test builds,
 #   downloadable from the run's page.
 # - Actions > Build Mugetsu > Run workflow, with "Create a draft release" ticked: also makes a
 #   draft release with the Windows zips and Linux archives (normal, and x86-64-v2 for CPUs
-#   without AVX2), the macOS zip and their SHA-256
+#   without AVX2) and their SHA-256
 #   (notes from source/notes/<version>.md), to check and publish by hand.
-#   "Skip macOS" (for when GitHub has no Mac free): the draft has Windows and Linux only, and
-#   the notes' macOS lines are left out. "Add macOS to the existing release" later builds only
-#   the Mac app and uploads it to that release (put the macOS lines back into its notes then).
 name: Build Mugetsu
 
 on:
@@ -23,14 +20,6 @@ on:
         description: 'Create a draft release'
         type: boolean
         default: false
-      skip_macos:
-        description: 'Skip macOS (draft with Windows and Linux only)'
-        type: boolean
-        default: false
-      attach_macos:
-        description: 'Add macOS to the existing release (builds only the Mac app)'
-        type: boolean
-        default: false
 
 # Read-only by default (pull requests run with this); only the release job writes.
 permissions:
@@ -40,7 +29,6 @@ jobs:
   windows:
     # Two builds, like Linux: the normal one (x86-64-v3, needs AVX2) and one for CPUs without
     # AVX2, released as Mugetsu-<ver>-windows-x86-64-v2.zip. Only the normal build sets the outputs.
-    if: ${{ !inputs.attach_macos }}
     name: windows${{ matrix.suffix }}
     runs-on: windows-latest
     timeout-minutes: 240
@@ -126,7 +114,6 @@ jobs:
     # Two builds: the normal one (x86-64-v3, needs AVX2) and one for CPUs without AVX2
     # (x86-64-v2 with AVX, FMA and F16C), released as Mugetsu-<ver>-linux-x86-64-v2.tar.gz.
     # Only the normal build sets the job's outputs, so the release notes use its SHA-256.
-    if: ${{ !inputs.attach_macos }}
     name: linux${{ matrix.suffix }}
     runs-on: ubuntu-22.04
     timeout-minutes: 240
@@ -201,69 +188,9 @@ jobs:
           name: release-linux${{ matrix.suffix }}
           path: release
 
-  macos:
-    # Apple silicon runner, pinned on purpose: macos-latest is macOS 26 now and macos-14
-    # (the previous Apple silicon image) is retired on 2 November 2026. The app is built
-    # universal, so one zip runs on both Apple silicon and Intel Macs; its deployment
-    # target (macOS 11.0) comes from build-macos.sh, not from the runner.
-    if: ${{ !inputs.skip_macos }}
-    runs-on: macos-15
-    timeout-minutes: 360
-    outputs:
-      version: ${{ steps.package.outputs.version }}
-      sha: ${{ steps.package.outputs.sha }}
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Install Rust
-        run: |
-          version=$(tr -d '[:space:]' < source/RUST_VERSION)
-          rustup toolchain install "$version" --profile minimal --no-self-update
-          rustup default "$version"
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          rustc --version
-
-      - name: Install Java
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Build
-        run: bash source/build-macos.sh --universal
-
-      - name: Package
-        id: package
-        run: |
-          version=$(sed -n 's/^pub const VERSION: &str = "\([^"]*\)";.*/\1/p' source/build/ruffle/desktop/src/mugetsu.rs)
-          app=source/build/out/Mugetsu.app
-          zip="source/build/out/Mugetsu-$version-macos-universal.zip"
-          test -d "$app"
-          test -f "$zip"
-          # Both slices in the one binary, and the ad-hoc signature is intact.
-          lipo -archs "$app/Contents/MacOS/Mugetsu"
-          codesign --verify --deep --strict "$app"
-          mkdir -p release
-          cp "$zip" release/
-          hash=$(shasum -a 256 "release/Mugetsu-$version-macos-universal.zip" | cut -d' ' -f1 | tr a-f A-F)
-          echo "Mugetsu $version"
-          echo "zip SHA-256: $hash"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "sha=$hash" >> "$GITHUB_OUTPUT"
-          printf '## Mugetsu %s (macOS)\n\nzip SHA-256: `%s`\n' "$version" "$hash" >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/upload-artifact@v6
-        with:
-          name: release-macos
-          path: release
-
   release:
-    # Without macOS when it's skipped; `!cancelled()` lets this run after a skipped job.
-    if: >-
-      ${{ !cancelled() && inputs.release && !inputs.attach_macos
-      && needs.windows.result == 'success' && needs.linux.result == 'success'
-      && (inputs.skip_macos || needs.macos.result == 'success') }}
-    needs: [windows, linux, macos]
+    if: ${{ inputs.release }}
+    needs: [windows, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -281,47 +208,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.windows.outputs.version }}
           LINUX_VERSION: ${{ needs.linux.outputs.version }}
-          MACOS_VERSION: ${{ needs.macos.outputs.version }}
           SHA: ${{ needs.windows.outputs.sha }}
           LINUX_SHA: ${{ needs.linux.outputs.sha }}
-          MACOS_SHA: ${{ needs.macos.outputs.sha }}
-          SKIP_MACOS: ${{ inputs.skip_macos }}
         run: |
-          if [ "$SKIP_MACOS" = true ]; then MACOS_VERSION=$VERSION; fi
-          if [ "$VERSION" != "$LINUX_VERSION" ] || [ "$VERSION" != "$MACOS_VERSION" ]; then
-            echo "Versions differ: Windows ($VERSION), Linux ($LINUX_VERSION), macOS ($MACOS_VERSION)"; exit 1
+          if [ "$VERSION" != "$LINUX_VERSION" ]; then
+            echo "Versions differ: Windows ($VERSION), Linux ($LINUX_VERSION)"; exit 1
           fi
           notes="source/notes/$VERSION.md"
           if [ ! -f "$notes" ]; then echo "Missing release notes: $notes"; exit 1; fi
-          # LINUX_SHA_PLACEHOLDER and MACOS_SHA_PLACEHOLDER first: they contain SHA_PLACEHOLDER.
+          # LINUX_SHA_PLACEHOLDER first: it contains SHA_PLACEHOLDER.
           sed -e "s/LINUX_SHA_PLACEHOLDER/$LINUX_SHA/g" \
-              -e "s/MACOS_SHA_PLACEHOLDER/$MACOS_SHA/g" \
               -e "s/SHA_PLACEHOLDER/$SHA/g" "$notes" > notes.md
-          if [ "$SKIP_MACOS" = true ]; then
-            # The macOS download and SHA lines, the "macOS version" paragraph, its VirusTotal link.
-            sed -i -e '/macos-universal/d' -e '/^\*\*macOS version\*\*$/,/^$/d' \
-                -e 's/ · \[macOS zip\](VT_MACOS)//' notes.md
-          fi
           gh release create "v$VERSION" release/* --draft --title "Mugetsu $VERSION" --notes-file notes.md --target "$GITHUB_SHA"
-
-  attach-macos:
-    if: ${{ inputs.attach_macos && needs.macos.result == 'success' }}
-    needs: [macos]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v7
-        with:
-          name: release-macos
-          path: release
-
-      - name: Add to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.macos.outputs.version }}
-          MACOS_SHA: ${{ needs.macos.outputs.sha }}
-        run: |
-          gh release upload "v$VERSION" release/* --clobber
-          printf '## Added to v%s\n\n`Mugetsu-%s-macos-universal.zip`: `%s`\n' "$VERSION" "$VERSION" "$MACOS_SHA" >> "$GITHUB_STEP_SUMMARY"
